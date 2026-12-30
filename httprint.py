@@ -889,8 +889,11 @@ class UploadHandler(BaseHandler):
                     failure = True
                 out = out.decode('utf-8', errors='ignore')
                 pages = int(re_pages.findall(out)[0])
-                if pages * copies > self.cfg.max_pages and self.cfg.check_pdf_pages and not failure:
-                    self.build_error('too many pages to print (%d)' % (pages * copies))
+                requested_pages = pages * copies
+                if self.cfg.check_pdf_pages and not failure and requested_pages > self.cfg.max_pages:
+                    self.build_error(
+                        f'too many pages to print ({requested_pages}; limit: {self.cfg.max_pages})'
+                    )
                     failure = True
             except Exception:
                 if not failure:

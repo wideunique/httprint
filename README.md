@@ -63,11 +63,15 @@ authentication. Everyone else must authenticate with the configured
 Default values (override them in the YAML file):
 
 * **print_with_code** is true, and the uploaded files are just scheduled for priting. To actually print them, you should supply the generated code, for example: `curl -X POST http://localhost:7777/api/print/1234`
-* **max_pages** is set to 10, limiting the number of allowed copies
+* **max_pages** defaults to 10. With `check_pdf_pages` enabled, this caps the PDF page count multiplied by the number of copies, including PDFs generated from TEXT.
 * **pdf_only** is true, meaning that only PDF files are allowed
 * **check_pdf_pages** is true, and the number of pages of a PDF are taken into consideration, calculating the maximum number of pages to print
 
 See `config.yaml` for the complete list of switches and their defaults.
+
+The bundled systemd unit reads `/etc/httprint/config.yaml` by default. If
+`HTTPRINT_CONFIG` is set in `/etc/httprint/httprint.env`, edit the file it
+points to. Restart `httprint.service` after editing the active configuration.
 
 Once a document is queued, it can be made persistent creating an empty file *code-docname.pdf.keep* in the *queue* directory.
 

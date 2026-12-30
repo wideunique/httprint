@@ -98,7 +98,9 @@ class TestConfiguredPageLimit(AsyncHTTPTestCase):
     def test_total_pages_above_configured_limit_are_rejected(self):
         response, print_file = self.upload(pages=25001, copies=2)
         assert response.code == 400
-        assert json.loads(response.body)['message'] == 'too many pages to print (50002)'
+        assert json.loads(response.body)['message'] == (
+            'too many pages to print (50002; limit: 50000)'
+        )
         print_file.assert_not_called()
         assert list(Path(self.workspace.name).glob('*.pdf*')) == []
 
