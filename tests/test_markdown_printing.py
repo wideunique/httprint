@@ -4,6 +4,8 @@ import shutil
 import subprocess
 
 import pytest
+from playwright.sync_api import sync_playwright
+from pypdf import PdfReader
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,3 +72,34 @@ def test_text_conversion_accepts_custom_font_size(tmp_path, monkeypatch, markdow
         str(source), str(output), markdown=markdown, font_size=16,
     ) == (True, None)
     assert output.read_bytes().startswith(b'%PDF-')
+
+
+def test_mermaid_diagrams_render_in_markdown_pdf(tmp_path):
+    with sync_playwright() as playwright:
+        if not Path(playwright.chromium.executable_path).is_file():
+            pytest.skip('Chromium unavailable')
+
+    source = tmp_path / 'text.txt'
+    source.write_text(
+        '# Diagram examples\n\n'
+        '```mermaid\nsequenceDiagram\n Alice->>Bob: Hello\n```\n\n'
+        '```mermaid\nflowchart LR\n A[Start] --> B[Finish]\n```\n\n'
+        '```mermaid\nstateDiagram-v2\n [*] --> Ready\n```\n\n'
+        '```mermaid\nflowchart LR\n A[Missing bracket\n```\n\n'
+        '```text\nsequenceDiagram is ordinary code here\n```\n',
+        encoding='utf-8',
+    )
+    output = tmp_path / 'text.pdf'
+    handler = httprint.UploadHandler.__new__(httprint.UploadHandler)
+    assert handler.convert_txt_to_pdf(str(source), str(output)) == (True, None)
+    pages = PdfReader(output).pages
+    images = [image.image for page in pages for image in page.images]
+    assert len(images) == 3
+    assert all(image.width > 100 and image.height > 50 for image in images)
+    text = '\n'.join(page.extract_text() for page in pages)
+    assert 'Diagram examples' in text
+    assert 'Alice->>Bob: Hello' not in text
+    assert 'Mermaid diagram could not be rendered' in text
+    assert 'A[Missing bracket' in text
+    assert 'sequenceDiagram is ordinary code here' in text
+    assert f'{len(pages)} / {len(pages)}' in text

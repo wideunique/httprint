@@ -1,6 +1,7 @@
 """Render Markdown tokens using the existing ReportLab PDF stack."""
 
 from html import escape
+from io import BytesIO
 
 import mistune
 from reportlab.lib import colors
@@ -9,8 +10,24 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.platypus import (
-    HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+    HRFlowable, Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
 )
+
+from mermaid_pdf import DEVICE_SCALE, render_mermaid_diagrams
+
+
+def is_mermaid(token):
+    if token['type'] != 'block_code':
+        return False
+    info = token.get('attrs', {}).get('info', '').split()
+    return bool(info) and info[0].lower() == 'mermaid'
+
+
+def mermaid_sources(tokens):
+    for token in tokens:
+        if is_mermaid(token):
+            yield token['raw']
+        yield from mermaid_sources(token.get('children', []))
 
 
 def inline_markup(tokens):
@@ -52,6 +69,9 @@ def render_markdown_pdf(text, output_pdf, font_name, font_size=10):
         topMargin=20 * mm, bottomMargin=20 * mm,
     )
     parser = mistune.create_markdown(renderer='ast', plugins=['table', 'strikethrough'])
+    tokens = parser(text)
+    sources = list(mermaid_sources(tokens))
+    diagrams = render_mermaid_diagrams(sources) if sources else {}
     story = []
 
     def paragraph(markup, indent=0, **overrides):
@@ -86,6 +106,22 @@ def render_markdown_pdf(text, output_pdf, font_name, font_size=10):
             elif kind == 'block_quote':
                 blocks(children, indent + 1)
             elif kind == 'block_code':
+                if is_mermaid(token):
+                    image = diagrams.get(token['raw'])
+                    if image:
+                        chart = Image(BytesIO(image), hAlign='CENTER')
+                        # Leave room for Platypus frame padding and spacing above the footer.
+                        scale = min(
+                            0.75 / DEVICE_SCALE,
+                            (document.width - 12) / chart.imageWidth,
+                            (document.height - 12) / chart.imageHeight,
+                        )
+                        chart.drawWidth = chart.imageWidth * scale
+                        chart.drawHeight = chart.imageHeight * scale
+                        chart.spaceAfter = 7
+                        story.append(chart)
+                        continue
+                    paragraph('Mermaid diagram could not be rendered. Source:', indent)
                 # One paragraph per code line permits splitting tall code blocks.
                 for line in token['raw'].expandtabs(4).splitlines():
                     markup = escape(line).replace(' ', '&#160;')
@@ -118,5 +154,5 @@ def render_markdown_pdf(text, output_pdf, font_name, font_size=10):
             elif children:
                 blocks(children, indent)
 
-    blocks(parser(text))
+    blocks(tokens)
     document.build(story or [Paragraph('&#160;', style)])

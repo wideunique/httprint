@@ -86,6 +86,16 @@ Images print their descriptions; raw HTML prints as text, and remote resources
 are not loaded. Install the updated requirements before restarting the service.
 Markdown parsing uses [Mistune](https://mistune.lepture.com/en/latest/guide.html).
 
+启用 **Markdown 排版**后，`mermaid` 代码块中的时序图、流程图和状态图等会按比例嵌入 A4 PDF。图表使用随项目附带的 Mermaid 和已安装的 Chromium 离线渲染。遇到语法错误或浏览器不可用时，PDF 会保留图表源码并给出提示。
+
+```mermaid
+sequenceDiagram
+    participant A as 客户端
+    participant B as 服务端
+    A->>B: 请求数据
+    B-->>A: 返回结果
+```
+
 ### URL 打印
 
 在网页的 **URL** 模式输入公网 HTTP(S) 地址，点击 **生成预览**。预览的 A4 纵向 PDF 在每页底部标有「当前页 / 总页数」，也可以在新标签页打开。确认后设置打印份数、页码和单双面，再点击 **开始打印**。打印使用刚才预览的 PDF，网页只在生成预览时加载。

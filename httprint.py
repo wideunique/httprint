@@ -739,8 +739,9 @@ class UploadHandler(BaseHandler):
                     fname = f'{now}_{unique_id}.pdf'
                     pname = os.path.join(self.cfg.queue_dir, fname)
 
-                    success, error_msg = self.convert_txt_to_pdf(
-                        temp_txt_fname, pname, markdown=markdown, font_size=text_font_size,
+                    success, error_msg = yield asyncio.to_thread(
+                        self.convert_txt_to_pdf, temp_txt_fname, pname,
+                        markdown=markdown, font_size=text_font_size,
                     )
                     if not success:
                         self.build_error(f"failed to convert TXT to PDF: {error_msg}")
