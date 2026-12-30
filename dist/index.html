@@ -508,7 +508,7 @@
 
           <div class="form-group" id="text-input-group" style="display: none;">
             <label for="text-input">文本内容</label>
-            <textarea class="form-control" id="text-input" rows="6" placeholder="粘贴文本或 Markdown，提交时自动生成 TXT 文件上传"></textarea>
+            <textarea class="form-control" id="text-input" rows="6" placeholder="粘贴文本或 Markdown"></textarea>
             <div class="form-check mt-2">
               <input type="checkbox" class="form-check-input" id="markdown" checked>
               <label class="form-check-label" for="markdown">Markdown 排版</label>
@@ -527,7 +527,7 @@
               </select>
             </div>
             <small class="form-text text-muted">默认渲染标题、列表、强调、代码和表格；取消勾选按纯文本打印。</small>
-            <small class="form-text text-muted">内容会在浏览器中生成 text.txt 并上传打印。</small>
+            <button type="button" class="btn btn-primary mt-2" id="text-preview-btn" disabled>生成 PDF 预览</button>
           </div>
 
           <div id="url-print" hidden>
@@ -548,13 +548,15 @@
                 <input type="checkbox" class="form-check-input" id="url-include-images" checked>
                 <label class="form-check-label" for="url-include-images">打印网页图片</label>
               </div>
-              <div class="small mt-2" id="url-preview-status" role="status"></div>
             </form>
-            <div id="url-preview" class="mb-3" hidden>
-              <iframe id="url-preview-frame" title="A4 PDF 预览" class="w-100 border rounded"
-                      style="height: 60vh;"></iframe>
-              <a id="url-preview-link" target="_blank" rel="noopener">在新标签页打开 PDF</a>
-            </div>
+          </div>
+
+          <div class="small mb-2" id="pdf-preview-status" role="status" hidden></div>
+          <div id="pdf-preview" class="mb-3" hidden>
+            <iframe id="pdf-preview-frame" title="A4 PDF 预览" class="w-100 border rounded"
+                    style="height: 60vh;"></iframe>
+            <a id="pdf-preview-link" target="_blank" rel="noopener">在新标签页打开 PDF</a>
+            <a id="pdf-download-link" class="ml-3" download hidden>下载 PDF</a>
           </div>
 
           <!-- Hidden file input -->
@@ -572,7 +574,7 @@
                 <div class="file-meta" id="file-meta">大小: 1.2 MB</div>
               </div>
               <div class="d-flex align-items-center gap-2">
-                <a class="btn btn-sm btn-outline-secondary mr-2" id="download-file-btn" style="display: none;">下载</a>
+                <a class="btn btn-sm btn-outline-secondary mr-2" id="download-file-btn" style="display: none;">下载 TXT</a>
                 <button class="btn btn-sm btn-danger" id="remove-file-btn">删除</button>
               </div>
             </div>

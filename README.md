@@ -77,6 +77,8 @@ Once a document is queued, it can be made persistent creating an empty file *cod
 
 ### TEXT and Markdown printing
 
+在 TEXT 标签中选择 **生成 PDF 预览**，可以在线查看或下载带有「当前页 / 总页数」页脚的 A4 PDF。生成预览后，**打印**会使用同一份 PDF。修改正文、Markdown 排版或字号后，可重新生成预览。原文仍可通过 **下载 TXT** 保存。
+
 TEXT mode renders Markdown by default. Uncheck **Markdown 排版** to print the
 original text. TXT uploads accept `markdown=true` (default) or `markdown=false`.
 Headings, emphasis, lists, quotes, fenced code and tables are supported.

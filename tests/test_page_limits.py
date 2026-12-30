@@ -6,6 +6,7 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
+from pypdf import PdfReader
 import tornado.web
 from tornado.testing import AsyncHTTPTestCase
 
@@ -116,7 +117,7 @@ class TestConfiguredPageLimit(AsyncHTTPTestCase):
         assert response.code == 200
         print_file.assert_called_once()
         output = Path(print_file.call_args.args[0])
-        assert output.read_bytes().startswith(b'%PDF-')
+        assert PdfReader(output).pages[0].extract_text().splitlines()[-1] == '1 / 1'
 
     def test_text_page_has_markdown_enabled(self):
         response = self.fetch('/')

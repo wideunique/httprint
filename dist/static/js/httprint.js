@@ -10,7 +10,8 @@
         files: [],
         isUploading: false,
         previewRequest: null,
-        previewUrl: null
+        previewUrl: null,
+        previewPdf: null
     };
 
     // File type configurations
@@ -31,7 +32,7 @@
             accept: '.txt',
             multiple: false,
             icon: '📝',
-            hint: '粘贴纯文本，前端将生成 TXT 文件并上传',
+            hint: '',
             isText: true
         },
         url: {
@@ -80,16 +81,18 @@
             textInput: document.getElementById('text-input'),
             markdownInput: document.getElementById('markdown'),
             textFontSizeInput: document.getElementById('text-font-size'),
+            textPreviewBtn: document.getElementById('text-preview-btn'),
             urlPrint: document.getElementById('url-print'),
             urlForm: document.getElementById('url-preview-form'),
             urlInput: document.getElementById('url-input'),
             urlReaderMode: document.getElementById('url-reader-mode'),
             urlIncludeImages: document.getElementById('url-include-images'),
             urlPreviewBtn: document.getElementById('url-preview-btn'),
-            urlStatus: document.getElementById('url-preview-status'),
-            urlPreview: document.getElementById('url-preview'),
-            urlFrame: document.getElementById('url-preview-frame'),
-            urlLink: document.getElementById('url-preview-link')
+            previewStatus: document.getElementById('pdf-preview-status'),
+            preview: document.getElementById('pdf-preview'),
+            previewFrame: document.getElementById('pdf-preview-frame'),
+            previewLink: document.getElementById('pdf-preview-link'),
+            pdfDownloadLink: document.getElementById('pdf-download-link')
         };
 
         // Bind events
@@ -138,10 +141,10 @@
         elements.urlReaderMode.addEventListener('change', invalidateUrlPreview);
         elements.urlIncludeImages.addEventListener('change', invalidateUrlPreview);
 
-        // Text input handling
-        if (elements.textInput) {
-            elements.textInput.addEventListener('input', handleTextInput);
-        }
+        elements.textPreviewBtn.addEventListener('click', generateTextPreview);
+        elements.textInput.addEventListener('input', handleTextInput);
+        elements.markdownInput.addEventListener('change', invalidateTextPreview);
+        elements.textFontSizeInput.addEventListener('change', invalidateTextPreview);
     }
 
     // Select file type
@@ -194,76 +197,121 @@
         }
     }
 
-    async function generateUrlPreview(event) {
+    function generateUrlPreview(event) {
         event.preventDefault();
+        generatePdfPreview('/api/url-preview', {
+            url: elements.urlInput.value.trim(),
+            reader_mode: elements.urlReaderMode.checked,
+            include_images: elements.urlIncludeImages.checked
+        }, 'webpage.pdf');
+    }
+
+    function generateTextPreview() {
+        if (!elements.textInput.value.trim()) {
+            return;
+        }
+        generatePdfPreview('/api/text-preview', {
+            text: elements.textInput.value,
+            markdown: elements.markdownInput.checked,
+            font_size: Number(elements.textFontSizeInput.value)
+        }, 'text.pdf');
+    }
+
+    async function generatePdfPreview(endpoint, options, filename) {
         if (state.isUploading || state.previewRequest) {
             return;
         }
-        invalidateUrlPreview();
+        const isText = state.selectedType === 'text';
+        if (isText) {
+            invalidateTextPreview();
+        } else {
+            invalidateUrlPreview();
+        }
 
         const request = new AbortController();
         state.previewRequest = request;
-        elements.urlPreviewBtn.disabled = true;
-        elements.urlStatus.textContent = '正在加载网页并生成 PDF…';
+        updatePreviewControls();
+        setPreviewStatus(isText ? '正在生成文本 PDF…' : '正在加载网页并生成 PDF…');
+        const failureMessage = isText ? '无法生成文本 PDF。' : '无法生成网页预览。';
 
         try {
-            const response = await fetch('/api/url-preview', {
+            const response = await fetch(endpoint, {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({
-                    url: elements.urlInput.value.trim(),
-                    reader_mode: elements.urlReaderMode.checked,
-                    include_images: elements.urlIncludeImages.checked
-                }),
+                body: JSON.stringify(options),
                 signal: request.signal
             });
             if (!response.ok) {
                 const error = await response.json().catch(() => ({}));
-                throw new Error(error.message || '无法生成网页预览。');
+                throw new Error(error.message || failureMessage);
             }
             const blob = await response.blob();
             if (state.previewRequest !== request) {
                 return;
             }
-            const pdf = new File([blob], 'webpage.pdf', {type: 'application/pdf'});
+            const pdf = new File([blob], filename, {type: 'application/pdf'});
+            state.previewPdf = pdf;
             state.previewUrl = URL.createObjectURL(pdf);
-            elements.urlFrame.src = state.previewUrl;
-            elements.urlLink.href = state.previewUrl;
-            elements.urlPreview.hidden = false;
-            elements.urlStatus.textContent = '';
-            addFiles([pdf]);
+            elements.previewFrame.src = state.previewUrl;
+            elements.previewLink.href = state.previewUrl;
+            elements.pdfDownloadLink.href = state.previewUrl;
+            elements.pdfDownloadLink.download = filename;
+            elements.pdfDownloadLink.hidden = !isText;
+            elements.preview.hidden = false;
+            setPreviewStatus('');
+            if (!isText) {
+                addFiles([pdf]);
+            }
         } catch (error) {
             if (state.previewRequest === request) {
-                elements.urlStatus.textContent = error.message || '无法生成网页预览。';
+                setPreviewStatus(error.message || failureMessage);
             }
         } finally {
             if (state.previewRequest === request) {
                 state.previewRequest = null;
-                elements.urlPreviewBtn.disabled = false;
+                updatePreviewControls();
             }
         }
     }
 
     function invalidateUrlPreview() {
-        clearUrlPreview();
+        clearPdfPreview();
         state.files = [];
         updateUI();
     }
 
-    function clearUrlPreview() {
+    function invalidateTextPreview() {
+        clearPdfPreview();
+        updatePreviewControls();
+    }
+
+    function clearPdfPreview() {
         if (state.previewRequest) {
             state.previewRequest.abort();
             state.previewRequest = null;
         }
         if (state.previewUrl) {
-            elements.urlFrame.removeAttribute('src');
-            elements.urlLink.removeAttribute('href');
+            elements.previewFrame.removeAttribute('src');
+            elements.previewLink.removeAttribute('href');
+            elements.pdfDownloadLink.removeAttribute('href');
             URL.revokeObjectURL(state.previewUrl);
             state.previewUrl = null;
         }
-        elements.urlPreview.hidden = true;
-        elements.urlPreviewBtn.disabled = false;
-        elements.urlStatus.textContent = '';
+        state.previewPdf = null;
+        elements.preview.hidden = true;
+        setPreviewStatus('');
+    }
+
+    function setPreviewStatus(message) {
+        elements.previewStatus.textContent = message;
+        elements.previewStatus.hidden = !message;
+    }
+
+    function updatePreviewControls() {
+        const busy = state.isUploading || Boolean(state.previewRequest);
+        elements.urlPreviewBtn.disabled = busy;
+        elements.textPreviewBtn.disabled = busy || !state.files.length;
+        elements.printBtn.disabled = busy || !state.files.length;
     }
 
     // Handle file selection
@@ -321,6 +369,7 @@
             return;
         }
 
+        clearPdfPreview();
         const content = elements.textInput.value;
         if (!content.trim()) {
             state.files = [];
@@ -366,6 +415,7 @@
         const isText = state.selectedType === 'text';
         const isUrl = state.selectedType === 'url';
         elements.urlPrint.hidden = !isUrl;
+        updatePreviewControls();
 
         // Keep text input visibility in sync with selection
         if (elements.textInputGroup) {
@@ -381,7 +431,6 @@
             elements.pagesGroup.style.display = 'none';
             elements.doubleSidedGroup.style.display = 'none';
             elements.actionButtons.style.display = 'none';
-            elements.printBtn.disabled = true;
             return;
         }
 
@@ -409,7 +458,6 @@
         elements.pagesGroup.style.display = 'block';
         elements.doubleSidedGroup.style.display = 'block';
         elements.actionButtons.style.display = 'flex';
-        elements.printBtn.disabled = false;
     }
 
     // Render image grid for multiple images
@@ -524,7 +572,7 @@
     // Clear all files
     function clearFiles() {
         clearDownloadLink();
-        clearUrlPreview();
+        clearPdfPreview();
         elements.urlInput.value = '';
         state.files = [];
         elements.fileInput.value = '';
@@ -570,7 +618,7 @@
 
     // Upload files to server
     function uploadFiles() {
-        if (state.isUploading || state.files.length === 0) {
+        if (state.isUploading || state.previewRequest || state.files.length === 0) {
             return;
         }
 
@@ -582,13 +630,9 @@
         }
 
         state.isUploading = true;
-        elements.urlInput.disabled = true;
-        elements.urlReaderMode.disabled = true;
-        elements.urlIncludeImages.disabled = true;
-        elements.urlPreviewBtn.disabled = true;
+        updateUploadControls();
 
         // Disable buttons
-        elements.printBtn.disabled = true;
         elements.clearBtn.disabled = true;
         elements.printBtnText.style.display = 'none';
         elements.printSpinner.style.display = 'inline-block';
@@ -603,7 +647,9 @@
         const doubleSided = elements.doubleSidedInput.checked;
 
         // Add files to FormData
-        state.files.forEach(file => {
+        const isText = state.selectedType === 'text';
+        const files = isText && state.previewPdf ? [state.previewPdf] : state.files;
+        files.forEach(file => {
             formData.append('file', file);
         });
         formData.append('copies', copies);
@@ -611,7 +657,7 @@
             formData.append('pages', pages);
         }
         formData.append('double_sided', doubleSided ? 'true' : 'false');
-        if (state.selectedType === 'text') {
+        if (isText && !state.previewPdf) {
             formData.append('markdown', elements.markdownInput.checked ? 'true' : 'false');
             formData.append('text_font_size', elements.textFontSizeInput.value);
         }
@@ -659,9 +705,7 @@
     // Handle upload success
     function handleUploadSuccess(response) {
         state.isUploading = false;
-        elements.urlInput.disabled = false;
-        elements.urlReaderMode.disabled = false;
-        elements.urlIncludeImages.disabled = false;
+        updateUploadControls();
 
         // Hide progress bar
         elements.uploadProgress.classList.remove('active');
@@ -707,10 +751,7 @@
     // Handle upload error
     function handleUploadError(message) {
         state.isUploading = false;
-        elements.urlInput.disabled = false;
-        elements.urlReaderMode.disabled = false;
-        elements.urlIncludeImages.disabled = false;
-        elements.urlPreviewBtn.disabled = false;
+        updateUploadControls();
 
         // Hide progress bar
         elements.uploadProgress.classList.remove('active');
@@ -719,10 +760,19 @@
         showToast(message, 'error');
 
         // Re-enable buttons
-        elements.printBtn.disabled = false;
         elements.clearBtn.disabled = false;
         elements.printBtnText.style.display = 'inline';
         elements.printSpinner.style.display = 'none';
+    }
+
+    function updateUploadControls() {
+        for (const input of [
+            elements.urlInput, elements.urlReaderMode, elements.urlIncludeImages,
+            elements.textInput, elements.markdownInput, elements.textFontSizeInput
+        ]) {
+            input.disabled = state.isUploading;
+        }
+        updatePreviewControls();
     }
 
     // Update progress bar

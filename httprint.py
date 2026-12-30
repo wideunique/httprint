@@ -47,11 +47,7 @@ except ImportError:
     IMAGE_SUPPORT = False
 
 try:
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.units import mm
-    from reportlab.pdfgen import canvas
-    from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.ttfonts import TTFont
+    from text_pdf import render_text_pdf
     TXT_SUPPORT = True
 except ImportError:
     TXT_SUPPORT = False
@@ -548,105 +544,17 @@ class UploadHandler(BaseHandler):
         return filename.lower().endswith('.txt')
 
     def convert_txt_to_pdf(self, txt_file, output_pdf, markdown=True, font_size=14):
-        """Convert UTF-8 text to PDF, rendering Markdown by default."""
-        if not TXT_SUPPORT:
-            raise Exception("TXT support not available. Please install reportlab.")
-
+        """Convert UTF-8 text to a numbered PDF."""
         try:
-            # Read the text file with UTF-8 encoding
-            with open(txt_file, 'r', encoding='utf-8', errors='ignore') as f:
-                text_content = f.read()
-
-            width, height = A4
-
-            # Try to register Chinese fonts (common system fonts)
-            font_name = 'Helvetica'  # Default fallback
-            # Try to find and register a Chinese font
-            chinese_fonts = [
-                '/usr/share/fonts/truetype/wqy/wqy-microhei.ttc',  # WenQuanYi Micro Hei (Linux)
-                '/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf',  # Droid (Linux)
-                '/System/Library/Fonts/PingFang.ttc',  # PingFang (macOS)
-                '/System/Library/Fonts/STHeiti Light.ttc',  # STHeiti (macOS)
-                'C:\\Windows\\Fonts\\msyh.ttc',  # Microsoft YaHei (Windows)
-                'C:\\Windows\\Fonts\\simsun.ttc',  # SimSun (Windows)
-            ]
-
-            for font_path in chinese_fonts:
-                if os.path.exists(font_path):
-                    try:
-                        pdfmetrics.registerFont(TTFont('ChineseFont', font_path))
-                        font_name = 'ChineseFont'
-                        logger.info(f"Using Chinese font: {font_path}")
-                        break
-                    except Exception as e:
-                        logger.warning(f"Failed to register font {font_path}: {e}")
-                        continue
-
-            if markdown:
-                from markdown_pdf import render_markdown_pdf
-                render_markdown_pdf(text_content, output_pdf, font_name, font_size=font_size)
-                logger.info(f"Successfully converted Markdown to PDF: {output_pdf}")
-                return True, None
-
-            c = canvas.Canvas(output_pdf, pagesize=A4)
-
-            # Set margins
-            left_margin = 20 * mm
-            right_margin = 20 * mm
-            top_margin = 20 * mm
-            bottom_margin = 20 * mm
-
-            # Calculate usable width and height
-            usable_width = width - left_margin - right_margin
-            usable_height = height - top_margin - bottom_margin
-
-            # Set font
-            c.setFont(font_name, font_size)
-
-            # Calculate line height
-            line_height = font_size * 1.2
-
-            # Split text into lines and wrap long lines
-            lines = []
-            for paragraph in text_content.split('\n'):
-                if paragraph == '':
-                    lines.append('')  # Preserve empty lines
-                    continue
-
-                current_line = ''
-                for ch in paragraph:
-                    candidate = current_line + ch
-                    if current_line and c.stringWidth(candidate, font_name, font_size) > usable_width:
-                        lines.append(current_line)
-                        current_line = ch
-                    else:
-                        current_line = candidate
-
-                lines.append(current_line)
-
-            # Draw text on pages
-            y_position = height - top_margin
-
-            for line in lines:
-                # Check if we need a new page
-                if y_position < bottom_margin:
-                    c.showPage()
-                    c.setFont(font_name, font_size)
-                    y_position = height - top_margin
-
-                # Draw the line
-                c.drawString(left_margin, y_position, line)
-                y_position -= line_height
-
-            # Save the PDF
-            c.save()
-
-            logger.info(f"Successfully converted TXT to PDF: {output_pdf}")
+            with open(txt_file, 'r', encoding='utf-8', errors='ignore') as source:
+                pdf = render_text_pdf(source.read(), markdown=markdown, font_size=font_size)
+            with open(output_pdf, 'wb') as output:
+                output.write(pdf)
+            logger.info("Successfully converted TXT to PDF: %s", output_pdf)
             return True, None
-
-        except Exception as e:
-            logger.error(f"Error converting TXT to PDF: {e}")
-            return False, str(e)
+        except Exception as exc:
+            logger.error("Error converting TXT to PDF: %s", exc)
+            return False, str(exc)
 
     @gen.coroutine
     def post(self):
@@ -973,6 +881,53 @@ class UploadHandler(BaseHandler):
         self.write(response)
 
 
+class TextPreviewHandler(BaseHandler):
+    """Render a numbered PDF without creating a print job."""
+    log_request_body = False
+
+    async def post(self):
+        self.set_header('Cache-Control', 'no-store')
+        content_type = self.request.headers.get('Content-Type', '').partition(';')[0]
+        if content_type.strip().lower() != 'application/json':
+            self.build_error('请以 JSON 格式提交文本。', status=415)
+            return
+        try:
+            body = self.clean_body
+        except ValueError:
+            body = None
+        text = body.get('text') if isinstance(body, dict) else None
+        if not isinstance(text, str) or not text.strip():
+            self.build_error('请输入要预览的文本。')
+            return
+        markdown = body.get('markdown', True)
+        font_size = body.get('font_size', 14)
+        if not isinstance(markdown, bool):
+            self.build_error('Markdown 排版选项必须是布尔值。')
+            return
+        if type(font_size) is not int or not 6 <= font_size <= 24:
+            self.build_error('打印字号必须是 6 至 24 之间的整数。')
+            return
+        if not TXT_SUPPORT:
+            self.build_error('文本转 PDF 功能不可用。', status=503)
+            return
+        if self.capacity.locked():
+            self.build_error('文本预览繁忙，请稍后重试。', status=429)
+            return
+        try:
+            async with self.capacity:
+                pdf = await asyncio.to_thread(
+                    render_text_pdf, text, markdown=markdown, font_size=font_size,
+                )
+        except Exception as exc:
+            logger.error("Error rendering text preview: %s", type(exc).__name__)
+            self.build_error('无法生成文本 PDF。', status=500)
+            return
+
+        self.set_header('Content-Type', 'application/pdf')
+        self.set_header('X-Content-Type-Options', 'nosniff')
+        self.write(pdf)
+
+
 class UrlPreviewHandler(BaseHandler):
     """Return an A4 PDF without creating a print job."""
     log_request_body = False
@@ -1048,9 +1003,12 @@ def serve(config_path=None):
 
     _upload_path = r'upload/?'
     preview_params = dict(init_params, render=render_url_pdf, capacity=asyncio.Semaphore(2))
+    text_preview_params = dict(init_params, capacity=asyncio.Semaphore(1))
     application = tornado.web.Application([
             (r'/api/%s' % _upload_path, UploadHandler, init_params),
             (r'/api/v%s/%s' % (API_VERSION, _upload_path), UploadHandler, init_params),
+            (r'/api/text-preview/?', TextPreviewHandler, text_preview_params),
+            (r'/api/v%s/text-preview/?' % API_VERSION, TextPreviewHandler, text_preview_params),
             (r'/api/url-preview/?', UrlPreviewHandler, preview_params),
             (r'/api/v%s/url-preview/?' % API_VERSION, UrlPreviewHandler, preview_params),
             (r'/?(.*)', TemplateHandler, init_params),
